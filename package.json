@@ -1,0 +1,17 @@
+{
+  "name": "glance",
+  "private": true,
+  "workspaces": [
+    "web",
+    "services/*",
+    "shared"
+  ],
+  "scripts": {
+    "dev-backend": "npm run dev --workspace=@glance/audit",
+    "dev-frontend": "npm run dev --workspace=web",
+    "dev": "concurrently \"npm run dev-backend\" \"npm run dev-frontend\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
