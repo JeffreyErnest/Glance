@@ -20,7 +20,11 @@ export default function Home() {
     setResult(null);
 
     try {
-      const response = await fetch(`http://localhost:3001/api/audit?url=${encodeURIComponent(url)}`);
+      const response = await fetch(`http://localhost:3001/api/audit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
       const data = await response.json();
 
       if (!response.ok) {
@@ -85,19 +89,30 @@ export default function Home() {
               animate={{ opacity: 1 }}
               key="results"
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-                <h2 style={{ fontSize: '1.5rem', fontWeight: 700 }}>Results</h2>
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <span className="priority-badge badge-High">{result.metrics.high} High</span>
-                  <span className="priority-badge badge-Medium">{result.metrics.medium} Medium</span>
-                  <span className="priority-badge badge-Low">{result.metrics.low} Low</span>
+              <div className="dashboard-stats">
+                <div className="stat-card">
+                  <span className="stat-value">{result.metrics.totalIssues}</span>
+                  <span className="stat-label">Total Issues</span>
+                </div>
+                <div className="stat-card" style={{ borderBottom: '3px solid var(--accent-high)' }}>
+                  <span className="stat-value" style={{ color: 'var(--accent-high)' }}>{result.metrics.high}</span>
+                  <span className="stat-label">High Priority</span>
+                </div>
+                <div className="stat-card" style={{ borderBottom: '3px solid var(--accent-medium)' }}>
+                  <span className="stat-value" style={{ color: 'var(--accent-medium)' }}>{result.metrics.medium}</span>
+                  <span className="stat-label">Medium Priority</span>
+                </div>
+                <div className="stat-card" style={{ borderBottom: '3px solid var(--accent-low)' }}>
+                  <span className="stat-value" style={{ color: 'var(--accent-low)' }}>{result.metrics.low}</span>
+                  <span className="stat-label">Low Priority</span>
                 </div>
               </div>
 
               {result.issues.length === 0 ? (
-                <p style={{ textAlign: 'center', padding: '3rem', color: '#10b981', fontWeight: 600 }}>
-                  ✓ No accessibility violations found!
-                </p>
+                <div className="glass-card" style={{ textAlign: 'center', padding: '4rem' }}>
+                  <h2 style={{ color: '#10b981', marginBottom: '1rem' }}>✓ Perfect Score!</h2>
+                  <p style={{ color: 'var(--text-secondary)' }}>No accessibility violations were detected on this page.</p>
+                </div>
               ) : (
                 <div className="issue-list">
                   {result.issues.map((issue, idx) => (
