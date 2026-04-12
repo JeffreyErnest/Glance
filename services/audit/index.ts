@@ -1,91 +1,130 @@
+import path from 'path';
+import { config as loadEnv } from 'dotenv';
+
+loadEnv({ path: path.resolve(__dirname, '../../.env') });
+
 import express from 'express';
 import cors from 'cors';
-import { chromium, Page } from 'playwright';
+import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
-import { AuditResult, AuditIssue, calculatePriority, calculateScore } from '@glance/shared';
-import { enrichIssuesWithAI } from './gemini';
+import { capturePageContent } from './capture';
+import { buildAuditPayload, chunkText } from './chunk';
+import { buildAxeContextForPrompt } from './axeToIssues';
+import { runAccessibilityAuditWithGemini } from './llm';
+import { buildAuditResult } from './validate';
+import { summarizeIssues } from '@glance/shared';
 
 const app = express();
-app.use(cors());
+app.use(
+  cors({
+    origin: true,
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type'],
+  })
+);
 app.use(express.json());
 
-// Set Gemini API Key from provided value if not in env
-process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyDHVgTDeWCrAJKNpSCfIPOQSbP1gxycn2k';
+const HTML_MAX = parseInt(process.env.AUDIT_HTML_MAX_CHARS || '200000', 10);
+const CSS_MAX = parseInt(process.env.AUDIT_CSS_MAX_CHARS || '80000', 10);
+const CHUNK_MAX = parseInt(process.env.AUDIT_CHUNK_MAX_CHARS || '120000', 10);
+const GOTO_TIMEOUT_MS = parseInt(
+  process.env.AUDIT_GOTO_TIMEOUT_MS || '30000',
+  10
+);
 
 app.post('/api/audit', async (req, res) => {
-  const { url: targetUrl } = req.body;
+  const { url: targetUrl } = req.body as { url?: string };
 
-  if (!targetUrl || !targetUrl.startsWith('http')) {
-    return res.status(400).json({ error: 'Valid URL is required (http/https)' });
+  if (!targetUrl || typeof targetUrl !== 'string' || !/^https?:\/\//i.test(targetUrl.trim())) {
+    return res
+      .status(400)
+      .json({ error: 'Valid URL is required (http or https)' });
   }
 
+  const url = targetUrl.trim();
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return res.status(503).json({
+      error:
+        'GEMINI_API_KEY is not set. Add it to the environment to run AI audits.',
+    });
+  }
+
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
-    console.log(`Starting audit for: ${targetUrl}`);
-    const browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({
-      viewport: { width: 1920, height: 1080 }
+      viewport: { width: 1920, height: 1080 },
     });
     const page = await context.newPage();
 
-    // Go to URL and wait for network to be mostly idle.
-    await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 30000 });
-
-    // Run axe-core
-    const results = await new AxeBuilder({ page }).analyze();
-    await browser.close();
-
-    // Process violations for the UI
-    const issues: AuditIssue[] = results.violations.map(violation => {
-      const nodes = violation.nodes;
-      const { score, level } = calculateScore(violation.impact || null, violation.tags, nodes.length);
-      const priority = calculatePriority(score);
-      
-      return {
-        id: violation.id,
-        title: violation.help,
-        description: violation.description,
-        priority,
-        suggestion: nodes[0]?.failureSummary || violation.help,
-        html: nodes[0]?.html || '',
-        target: (nodes[0]?.target as any) || [],
-        score,
-        level,
-        nodesCount: nodes.length,
-        nodes: nodes.map(node => ({
-          html: node.html,
-          target: node.target,
-          failureSummary: node.failureSummary
-        }))
-      };
+    await page.goto(url, {
+      waitUntil: 'networkidle',
+      timeout: GOTO_TIMEOUT_MS,
     });
 
-    // Sort issues by score descending (high score first)
-    issues.sort((a, b) => b.score - a.score);
+    const axeResults = await new AxeBuilder({ page }).analyze();
+    const axeContextJson = buildAxeContextForPrompt(axeResults);
 
-    // AI Enrichment
-    const enrichedIssues = await enrichIssuesWithAI(issues);
+    const capture = await capturePageContent(page, {
+      htmlMaxChars: HTML_MAX,
+      cssMaxChars: CSS_MAX,
+    });
 
-    const parsedResult: AuditResult = {
-      url: targetUrl,
-      issues: enrichedIssues,
-      metrics: {
-        totalIssues: enrichedIssues.length,
-        high: enrichedIssues.filter(i => i.priority === 'High').length,
-        medium: enrichedIssues.filter(i => i.priority === 'Medium').length,
-        low: enrichedIssues.filter(i => i.priority === 'Low').length
-      }
-    };
+    const truncationNotes: string[] = [];
+    if (capture.htmlTruncated) {
+      truncationNotes.push(`HTML truncated to ${HTML_MAX} characters.`);
+    }
+    if (capture.cssTruncated) {
+      truncationNotes.push(`CSS truncated to ${CSS_MAX} characters.`);
+    }
+    if (capture.cssBlockedHrefs.length > 0) {
+      truncationNotes.push(
+        `${capture.cssBlockedHrefs.length} stylesheet(s) could not be inlined (CORS or security).`
+      );
+    }
 
-    console.log(`Audit complete for ${targetUrl}: found ${issues.length} issues.`);
-    res.json(parsedResult);
+    const payload = buildAuditPayload(capture);
+    const chunks = chunkText(payload, CHUNK_MAX, url);
 
-  } catch (error: any) {
+    const validated = await runAccessibilityAuditWithGemini({
+      apiKey,
+      pageUrl: url,
+      chunks,
+      truncationNotes,
+      axeContextJson,
+    });
+
+    const notesExtra = `Axe reported ${axeResults.violations.length} violation(s); report text is AI-generated from axe + page snapshot.`;
+    const summary = summarizeIssues(validated.issues, [
+      validated.summary.notes,
+      notesExtra,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || undefined);
+
+    res.json(
+      buildAuditResult(url, {
+        issues: validated.issues,
+        summary,
+      })
+    );
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Failed to complete audit';
     console.error('Audit failed:', error);
-    res.status(500).json({ error: error.message || 'Failed to complete audit' });
+    res.status(500).json({ error: message });
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => undefined);
+    }
   }
 });
 
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Audit service running on port ${PORT}`);
 });
+// Long-running Playwright + LLM work; avoid default socket timeouts closing the response.
+server.setTimeout(0);

@@ -3,7 +3,45 @@
 import { useState } from 'react';
 import { AuditResult } from '@glance/shared';
 import { IssueCard } from '@/components/IssueCard';
-import { motion, AnimatePresence } from 'framer-motion';
+
+/**
+ * Same-origin `/api/audit` (proxied by Next → AUDIT_SERVICE_URL) avoids CORS and
+ * “NetworkError” when the app is opened via a LAN URL instead of localhost.
+ * Set NEXT_PUBLIC_AUDIT_API_URL only if you must call the audit API directly.
+ */
+function auditEndpoint(): string {
+  const direct = process.env.NEXT_PUBLIC_AUDIT_API_URL?.trim();
+  if (direct) {
+    return `${direct.replace(/\/$/, '')}/api/audit`;
+  }
+  return '/api/audit';
+}
+
+/** Next’s proxy can return HTML or an empty body when the audit service drops (ECONNRESET); `response.json()` then throws a confusing JSON.parse error. */
+function parseAuditJson(
+  response: Response,
+  raw: string
+): AuditResult & { error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error(
+      `Empty response (HTTP ${response.status}). The audit service on port 3001 may have crashed, timed out, or disconnected during the audit. Check that terminal for errors.`
+    );
+  }
+  try {
+    return JSON.parse(trimmed) as AuditResult & { error?: string };
+  } catch {
+    const proxyLikely =
+      response.status >= 502 ||
+      trimmed.startsWith('<') ||
+      trimmed.startsWith('<!');
+    throw new Error(
+      proxyLikely
+        ? `Audit API unreachable or returned non-JSON (HTTP ${response.status}). Keep the audit backend running (npm run dev from repo root) and wait for long audits to finish.`
+        : `Invalid JSON from server (HTTP ${response.status}).`
+    );
+  }
+}
 
 export default function Home() {
   const [url, setUrl] = useState('');
@@ -20,114 +58,180 @@ export default function Home() {
     setResult(null);
 
     try {
-      const response = await fetch(`http://localhost:3001/api/audit`, {
+      const response = await fetch(auditEndpoint(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
+        body: JSON.stringify({ url }),
       });
-      const data = await response.json();
+      const raw = await response.text();
+      const data = parseAuditJson(response, raw);
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to complete audit');
+        throw new Error(
+          (data as { error?: string }).error || 'Failed to complete audit'
+        );
       }
 
       setResult(data);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Something went wrong';
+      const networkHint =
+        /network|fetch|failed to load|load failed|networkerror|json|unreachable|empty response|ECONNRESET/i.test(
+          msg
+        )
+          ? ' Is the audit service running (port 3001) and `npm run dev` from the repo root (frontend + backend)?'
+          : '';
+      setError(`${msg}${networkHint}`);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className="container">
-      <motion.div 
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-      >
-        <h1>Glance</h1>
-        <p className="subtitle">Instant accessibility insights with human-readable guidance.</p>
-      </motion.div>
+    <>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+      <header className="site-header">
+        <div className="container site-header-inner">
+          <p className="site-brand">Glance</p>
+          <p className="subtitle site-tagline">
+            One AI-written report per run, using live HTML/CSS hints and axe
+            rule results as inputs.
+          </p>
+        </div>
+      </header>
 
-      <section className="glass-card">
-        <form onSubmit={handleAudit} className="input-group">
-          <input
-            type="url"
-            placeholder="Paste a URL (e.g., https://example.com)"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            disabled={loading}
-            required
-          />
-          <button type="submit" disabled={loading || !url}>
-            {loading ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <div className="loader"></div>
-                Analyzing...
-              </div>
-            ) : (
-              'Run audit'
-            )}
-          </button>
-        </form>
+      <main id="main-content" className="container" tabIndex={-1}>
+        <section
+          className="glass-card"
+          aria-labelledby="audit-heading"
+        >
+          <h1 id="audit-heading" className="visually-hidden">
+            Run accessibility audit
+          </h1>
+          <form
+            onSubmit={handleAudit}
+            className="input-group"
+            aria-describedby="audit-disclaimer"
+          >
+            <div className="field-grow">
+              <label htmlFor="audit-url" className="field-label">
+                Page URL
+              </label>
+              <input
+                id="audit-url"
+                name="url"
+                type="url"
+                placeholder="https://example.com"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                disabled={loading}
+                required
+                autoComplete="url"
+                aria-required="true"
+              />
+            </div>
+            <div className="submit-wrap">
+              <button
+                type="submit"
+                disabled={loading}
+                aria-busy={loading}
+              >
+                {loading ? (
+                  <span className="button-loading">
+                    <span className="loader" aria-hidden="true" />
+                    Analyzing
+                  </span>
+                ) : (
+                  'Run audit'
+                )}
+              </button>
+            </div>
+          </form>
 
-        <AnimatePresence>
-          {error && (
-            <motion.div 
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              style={{ color: '#ef4444', marginBottom: '1rem', padding: '1rem', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '0.5rem' }}
-            >
-              Error: {error}
-            </motion.div>
-          )}
+          <p id="audit-disclaimer" className="audit-disclaimer">
+            Results are model-generated from a snapshot: truncated markup,
+            cross-origin CSS, and dynamic behavior may be incomplete. Use
+            alongside manual testing.
+          </p>
 
-          {result && (
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              key="results"
-            >
-              <div className="dashboard-stats">
-                <div className="stat-card">
-                  <span className="stat-value">{result.metrics.totalIssues}</span>
-                  <span className="stat-label">Total Issues</span>
-                </div>
-                <div className="stat-card" style={{ borderBottom: '3px solid var(--accent-high)' }}>
-                  <span className="stat-value" style={{ color: 'var(--accent-high)' }}>{result.metrics.high}</span>
-                  <span className="stat-label">High Priority</span>
-                </div>
-                <div className="stat-card" style={{ borderBottom: '3px solid var(--accent-medium)' }}>
-                  <span className="stat-value" style={{ color: 'var(--accent-medium)' }}>{result.metrics.medium}</span>
-                  <span className="stat-label">Medium Priority</span>
-                </div>
-                <div className="stat-card" style={{ borderBottom: '3px solid var(--accent-low)' }}>
-                  <span className="stat-value" style={{ color: 'var(--accent-low)' }}>{result.metrics.low}</span>
-                  <span className="stat-label">Low Priority</span>
-                </div>
-              </div>
-
-              {result.issues.length === 0 ? (
-                <div className="glass-card" style={{ textAlign: 'center', padding: '4rem' }}>
-                  <h2 style={{ color: '#10b981', marginBottom: '1rem' }}>✓ Perfect Score!</h2>
-                  <p style={{ color: 'var(--text-secondary)' }}>No accessibility violations were detected on this page.</p>
-                </div>
-              ) : (
-                <div className="issue-list">
-                  {result.issues.map((issue, idx) => (
-                    <IssueCard key={`${issue.id}-${idx}`} issue={issue} index={idx} />
-                  ))}
+          <div aria-live="polite" aria-atomic="true" className="live-region">
+            <>
+              {error && (
+                <div role="alert" className="alert alert-error">
+                  {error}
                 </div>
               )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </section>
 
-      <footer style={{ marginTop: '4rem', textAlign: 'center', color: '#475569', fontSize: '0.875rem' }}>
-        Built with Axe-core, Playwright, and Premium Aesthetics.
-      </footer>
-    </main>
+              {result && (
+                <div key="results">
+                  {result.summary.notes ? (
+                    <p className="summary-notes">{result.summary.notes}</p>
+                  ) : null}
+
+                  <div className="dashboard-stats">
+                    <div className="stat-card">
+                      <span className="stat-value">
+                        {result.summary.totalIssues}
+                      </span>
+                      <span className="stat-label">Total issues</span>
+                    </div>
+                    <div
+                      className="stat-card stat-high"
+                    >
+                      <span className="stat-value stat-high-text">
+                        {result.summary.highSeverityCount}
+                      </span>
+                      <span className="stat-label">High</span>
+                    </div>
+                    <div
+                      className="stat-card stat-medium"
+                    >
+                      <span className="stat-value stat-medium-text">
+                        {result.summary.mediumSeverityCount}
+                      </span>
+                      <span className="stat-label">Medium</span>
+                    </div>
+                    <div
+                      className="stat-card stat-low"
+                    >
+                      <span className="stat-value stat-low-text">
+                        {result.summary.lowSeverityCount}
+                      </span>
+                      <span className="stat-label">Low</span>
+                    </div>
+                  </div>
+
+                  {result.issues.length === 0 ? (
+                    <div className="empty-state glass-card">
+                      <h2 className="empty-state-title">No issues reported</h2>
+                      <p className="empty-state-text">
+                        The model did not flag problems in this snapshot, or
+                        evidence was insufficient. Verify critical flows
+                        manually.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="issue-list plain-list" aria-label="Accessibility issues">
+                      {result.issues.map((issue) => (
+                        <li key={issue.id} className="issue-list-item">
+                          <IssueCard issue={issue} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </>
+          </div>
+        </section>
+
+        <footer className="site-footer">
+          Playwright + axe-core feed an LLM (Gemini); all issue text is model-generated.
+        </footer>
+      </main>
+    </>
   );
 }
