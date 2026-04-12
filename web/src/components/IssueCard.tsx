@@ -4,6 +4,8 @@ import { AuditIssue } from '@glance/shared';
 
 interface IssueCardProps {
   issue: AuditIssue;
+  /** Disambiguates duplicate LLM ids in the same list */
+  rowIndex: number;
 }
 
 function severityClass(severity: AuditIssue['severity']): string {
@@ -17,18 +19,19 @@ function severityClass(severity: AuditIssue['severity']): string {
   }
 }
 
-export function IssueCard({ issue }: IssueCardProps) {
+export function IssueCard({ issue, rowIndex }: IssueCardProps) {
   const sev = severityClass(issue.severity);
+  const titleId = `issue-title-${rowIndex}-${issue.id}`;
 
   return (
     <article
       className={`issue-row ${sev}`}
-      aria-labelledby={`issue-title-${issue.id}`}
+      aria-labelledby={titleId}
     >
       <div className="issue-main">
         <div className="issue-header">
           <div className="issue-title-group">
-            <h2 id={`issue-title-${issue.id}`} className="issue-title">
+            <h2 id={titleId} className="issue-title">
               {issue.title}
             </h2>
             <div className="issue-meta">
@@ -55,8 +58,8 @@ export function IssueCard({ issue }: IssueCardProps) {
         <section className="insight-section" aria-label="Who is affected">
           <span className="insight-label">Who is affected</span>
           <ul className="affected-list">
-            {issue.whoIsAffected.map((group) => (
-              <li key={group}>{group}</li>
+            {issue.whoIsAffected.map((group, i) => (
+              <li key={`${titleId}-who-${i}-${group}`}>{group}</li>
             ))}
           </ul>
         </section>

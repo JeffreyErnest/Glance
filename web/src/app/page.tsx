@@ -215,9 +215,9 @@ export default function Home() {
                     </div>
                   ) : (
                     <ul className="issue-list plain-list" aria-label="Accessibility issues">
-                      {result.issues.map((issue) => (
-                        <li key={issue.id} className="issue-list-item">
-                          <IssueCard issue={issue} />
+                      {result.issues.map((issue, idx) => (
+                        <li key={`issue-row-${idx}`} className="issue-list-item">
+                          <IssueCard issue={issue} rowIndex={idx} />
                         </li>
                       ))}
                     </ul>
