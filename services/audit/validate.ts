@@ -3,7 +3,7 @@ import type { AuditIssue, AuditResult, AuditSummary } from '@glance/shared';
 import { summarizeIssues } from '@glance/shared';
 import { randomUUID } from 'crypto';
 
-const severitySchema = z.enum(['high', 'medium', 'low']);
+const severitySchema = z.enum(['high', 'medium', 'low', 'critical', 'moderate']);
 
 /** LLMs often omit optional-looking fields; default empty strings so parsing succeeds. */
 const auditIssueSchema = z.object({
@@ -60,20 +60,28 @@ export function validateAndNormalizeAuditResult(
   captureNotes?: string
 ): ValidatedAudit {
   const parsed = auditResultSchema.parse(data);
-  const issues: AuditIssue[] = parsed.issues.map((row) => ({
-    id: row.id?.trim() || randomUUID(),
-    title: row.title,
-    severity: row.severity,
-    whyItMatters: row.whyItMatters,
-    whoIsAffected: row.whoIsAffected,
-    htmlSnippet: row.htmlSnippet,
-    locationHint: row.locationHint,
-    suggestedFix: row.suggestedFix,
-    notes: row.notes,
-    ...(row.axeRuleId?.trim()
-      ? { axeRuleId: row.axeRuleId.trim() }
-      : {}),
-  }));
+  const issues: AuditIssue[] = parsed.issues.map((row) => {
+    // Map non-standard model severities to standard ones
+    let severity: AuditIssue['severity'] = 'low';
+    if (row.severity === 'high' || row.severity === 'critical') severity = 'high';
+    else if (row.severity === 'medium' || row.severity === 'moderate') severity = 'medium';
+    else severity = 'low';
+
+    return {
+      id: row.id?.trim() || randomUUID(),
+      title: row.title,
+      severity,
+      whyItMatters: row.whyItMatters,
+      whoIsAffected: row.whoIsAffected,
+      htmlSnippet: row.htmlSnippet,
+      locationHint: row.locationHint,
+      suggestedFix: row.suggestedFix,
+      notes: row.notes,
+      ...(row.axeRuleId?.trim()
+        ? { axeRuleId: row.axeRuleId.trim() }
+        : {}),
+    };
+  });
 
   const modelNotes = parsed.summary?.notes?.trim() || '';
   const combinedNotes = [captureNotes, modelNotes].filter(Boolean).join(' ').trim();

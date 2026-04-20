@@ -12,7 +12,7 @@ const AUDIT_PROXY_TIMEOUT_MS = Number(
 
 export async function POST(request: Request) {
   const base = (
-    process.env.AUDIT_SERVICE_URL ?? 'http://127.0.0.1:3001'
+    process.env.AUDIT_SERVICE_URL ?? 'http://127.0.0.1:3002'
   ).replace(/\/$/, '');
   const body = await request.text();
 
