@@ -78,8 +78,9 @@ export async function runAccessibilityAuditWithGemini(options: {
     );
   }
 
+  // Process all chunks in parallel for performance.
   const perChunk = await Promise.all(
-    chunks.map((chunk) => {
+    chunks.map(async (chunk) => {
       const userPrompt = buildUserPromptForChunk(
         chunk,
         pageUrl,
