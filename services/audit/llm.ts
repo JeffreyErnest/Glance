@@ -76,24 +76,25 @@ export async function runAccessibilityAuditWithGemini(options: {
     );
   }
 
-  const perChunk: ValidatedAudit[] = [];
-  for (const chunk of chunks) {
-    const userPrompt = buildUserPromptForChunk(
-      chunk,
-      pageUrl,
-      [...truncationNotes, 'Only report issues evidenced in this chunk.'],
-      axeContextJson
-    );
-    const v = await callModelWithRetries(
-      genAI,
-      modelsToTry,
-      systemInstruction,
-      userPrompt,
-      pageUrl,
-      ''
-    );
-    perChunk.push(v);
-  }
+  // Process all chunks in parallel for performance.
+  const perChunk = await Promise.all(
+    chunks.map(async (chunk) => {
+      const userPrompt = buildUserPromptForChunk(
+        chunk,
+        pageUrl,
+        [...truncationNotes, 'Only report issues evidenced in this chunk.'],
+        axeContextJson
+      );
+      return callModelWithRetries(
+        genAI,
+        modelsToTry,
+        systemInstruction,
+        userPrompt,
+        pageUrl,
+        ''
+      );
+    })
+  );
 
   const mergedIssues = mergeAuditIssues(perChunk.map((p) => p.issues));
   const captureNotes = [
