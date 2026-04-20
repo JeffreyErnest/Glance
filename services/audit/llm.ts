@@ -23,8 +23,10 @@ function defaultModelOrder(): string[] {
     process.env.GEMINI_MODEL,
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
+    'gemini-1.5-flash',
     'gemini-flash-latest',
     'gemini-2.0-flash',
+    'gemini-1.5-pro',
     'gemini-2.5-pro',
   ].filter(Boolean) as string[];
   return [...new Set(raw)];
@@ -76,24 +78,24 @@ export async function runAccessibilityAuditWithGemini(options: {
     );
   }
 
-  const perChunk: ValidatedAudit[] = [];
-  for (const chunk of chunks) {
-    const userPrompt = buildUserPromptForChunk(
-      chunk,
-      pageUrl,
-      [...truncationNotes, 'Only report issues evidenced in this chunk.'],
-      axeContextJson
-    );
-    const v = await callModelWithRetries(
-      genAI,
-      modelsToTry,
-      systemInstruction,
-      userPrompt,
-      pageUrl,
-      ''
-    );
-    perChunk.push(v);
-  }
+  const perChunk = await Promise.all(
+    chunks.map((chunk) => {
+      const userPrompt = buildUserPromptForChunk(
+        chunk,
+        pageUrl,
+        [...truncationNotes, 'Only report issues evidenced in this chunk.'],
+        axeContextJson
+      );
+      return callModelWithRetries(
+        genAI,
+        modelsToTry,
+        systemInstruction,
+        userPrompt,
+        pageUrl,
+        ''
+      );
+    })
+  );
 
   const mergedIssues = mergeAuditIssues(perChunk.map((p) => p.issues));
   const captureNotes = [

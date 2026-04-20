@@ -52,20 +52,25 @@ app.post('/api/audit', async (req, res) => {
 
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    console.log(`Starting audit for: ${url}`);
+    
     browser = await chromium.launch({ headless: true });
     const context = await browser.newContext({
       viewport: { width: 1920, height: 1080 },
     });
     const page = await context.newPage();
 
+    console.log('Navigating to page...');
     await page.goto(url, {
       waitUntil: 'networkidle',
       timeout: GOTO_TIMEOUT_MS,
     });
 
+    console.log('Running Axe analysis...');
     const axeResults = await new AxeBuilder({ page }).analyze();
     const axeContextJson = buildAxeContextForPrompt(axeResults);
 
+    console.log('Capturing page content (HTML/CSS)...');
     const capture = await capturePageContent(page, {
       htmlMaxChars: HTML_MAX,
       cssMaxChars: CSS_MAX,
@@ -84,9 +89,11 @@ app.post('/api/audit', async (req, res) => {
       );
     }
 
+    console.log('Creating payload and chunks...');
     const payload = buildAuditPayload(capture);
     const chunks = chunkText(payload, CHUNK_MAX, url);
 
+    console.log(`Sending ${chunks.length} chunk(s) to Gemini API (parallel)...`);
     const validated = await runAccessibilityAuditWithGemini({
       apiKey,
       pageUrl: url,
@@ -94,6 +101,7 @@ app.post('/api/audit', async (req, res) => {
       truncationNotes,
       axeContextJson,
     });
+    console.log('Audit complete.');
 
     const notesExtra = `Axe reported ${axeResults.violations.length} violation(s); report text is AI-generated from axe + page snapshot.`;
     const summary = summarizeIssues(validated.issues, [
@@ -122,7 +130,7 @@ app.post('/api/audit', async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3002;
 const server = app.listen(PORT, () => {
   console.log(`Audit service running on port ${PORT}`);
 });
