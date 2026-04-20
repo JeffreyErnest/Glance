@@ -1,55 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Search, 
-  AlertCircle, 
-  CheckCircle2, 
-  BarChart3, 
-  ShieldAlert, 
-  ShieldCheck, 
-  Info,
-  ExternalLink,
+import {
+  Search,
   Loader2,
-  ScanSearch
+  ArrowRight,
+  AlertTriangle,
 } from 'lucide-react';
 import { AuditResult } from '@glance/shared';
 import { IssueCard } from '@/components/IssueCard';
+import { SideNavBar, ViewId } from '@/components/SideNavBar';
+import { TopAppBar } from '@/components/TopAppBar';
+import { StatsGrid } from '@/components/StatsGrid';
+import { AuditsView } from '@/components/AuditsView';
+import { InspectorView } from '@/components/InspectorView';
+import { LogsView } from '@/components/LogsView';
+import { SettingsView } from '@/components/SettingsView';
 
-/**
- * Same-origin `/api/audit` (proxied by Next → AUDIT_SERVICE_URL) avoids CORS.
- */
-function auditEndpoint(): string {
-  const direct = process.env.NEXT_PUBLIC_AUDIT_API_URL?.trim();
-  if (direct) {
-    return `${direct.replace(/\/$/, '')}/api/audit`;
-  }
-  return '/api/audit';
-}
-
-function parseAuditJson(
-  response: Response,
-  raw: string
-): AuditResult & { error?: string } {
+function parseAuditJson(response: Response, raw: string): AuditResult & { error?: string } {
   const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new Error(
-      `Empty response (HTTP ${response.status}). The audit service on port 3001 may have crashed or timed out.`
-    );
-  }
+  if (!trimmed) throw new Error(`Audit service disconnected (HTTP ${response.status}). Check backend terminal.`);
   try {
     return JSON.parse(trimmed) as AuditResult & { error?: string };
   } catch {
-    const proxyLikely =
-      response.status >= 502 ||
-      trimmed.startsWith('<') ||
-      trimmed.startsWith('<!');
-    throw new Error(
-      proxyLikely
-        ? `Audit API unreachable or timed out (HTTP ${response.status}). This often happens with large pages.`
-        : `Invalid JSON from server (HTTP ${response.status}).`
-    );
+    throw new Error(response.status >= 502 ? 'Audit API timeout. The page might be too large.' : 'Invalid response from server.');
   }
 }
 
@@ -59,10 +34,22 @@ export default function Home() {
   const [result, setResult] = useState<AuditResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleAudit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!url) return;
+  const [activeView, setActiveView] = useState<ViewId>('overview');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
+  const [apiUrl, setApiUrl] = useState('');
 
+  const urlInputRef = useRef<HTMLInputElement>(null);
+
+  function auditEndpoint(): string {
+    if (apiUrl) return `${apiUrl.replace(/\/$/, '')}/api/audit`;
+    const direct = process.env.NEXT_PUBLIC_AUDIT_API_URL?.trim();
+    return direct ? `${direct.replace(/\/$/, '')}/api/audit` : '/api/audit';
+  }
+
+  const handleAudit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!url) return;
     setLoading(true);
     setError(null);
     setResult(null);
@@ -73,217 +60,272 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
       });
-      const raw = await response.text();
-      const data = parseAuditJson(response, raw);
-
-      if (!response.ok) {
-        throw new Error(
-          (data as { error?: string }).error || 'Failed to complete audit'
-        );
-      }
-
+      const data = parseAuditJson(response, await response.text());
+      if (!response.ok) throw new Error((data as { error?: string }).error || 'Audit failed');
       setResult(data);
+      setActiveView('overview');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Something went wrong';
-      const networkHint =
-        /network|fetch|failed to load|load failed|networkerror|json|unreachable|empty response|ECONNRESET/i.test(msg)
-          ? '. Check if the audit service is running on port 3002.'
-          : '';
-      setError(`${msg}${networkHint}`);
+      setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="relative min-h-screen py-12 px-6 lg:px-8">
-      <a href="#main-content" className="skip-link">
-        Skip to main content
-      </a>
-
-      {/* Header Section */}
-      <motion.header 
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="max-w-4xl mx-auto text-center mb-16"
-      >
-        <div className="inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-bold uppercase tracking-widest mb-6">
-          <ScanSearch className="w-4 h-4" />
-          AI-Powered Accessibility
-        </div>
-        <h1 className="text-5xl md:text-6xl font-black mb-6 bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-400 bg-clip-text text-transparent text-glow-blue tracking-tight">
-          Glance Audit
-        </h1>
-        <p className="text-slate-400 text-lg md:text-xl max-w-2xl mx-auto leading-relaxed">
-          Get a professional accessibility report in seconds. We use Playwright and axe-core grounded LLM analysis to identify critical issues.
-        </p>
-      </motion.header>
-
-      <main id="main-content" className="max-w-4xl mx-auto relative z-10">
-        {/* Search Section */}
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="glass-dark rounded-3xl p-8 md:p-10 mb-12"
-        >
-          <form onSubmit={handleAudit} className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 relative group">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-500 group-focus-within:text-blue-400 transition-colors">
-                <Search className="w-5 h-5" />
-              </div>
-              <input
-                id="audit-url"
-                type="url"
-                placeholder="https://example.com"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                disabled={loading}
-                required
-                className="w-full bg-slate-900/50 border border-white/10 rounded-2xl py-4 pl-12 pr-4 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all text-lg"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="md:w-48 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-4 px-8 rounded-2xl shadow-lg shadow-blue-500/20 active:scale-95 transition-all text-lg flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  Analyzing
-                </>
-              ) : (
-                'Run audit'
-              )}
-            </button>
-          </form>
-          <p className="mt-6 text-sm text-slate-500 flex items-center gap-2 justify-center italic">
-            <Info className="w-4 h-4" />
-            Note: Results are generated from a snapshot and model-interpreted.
-          </p>
-        </motion.div>
-
-        {/* Results Section */}
-        <AnimatePresence mode="wait">
-          {error && (
-            <motion.div 
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-red-500/10 border border-red-500/20 text-red-400 p-6 rounded-2xl flex items-start gap-4 mb-12"
-            >
-              <AlertCircle className="w-6 h-6 flex-shrink-0 mt-0.5" />
-              <div>
-                <h3 className="font-bold text-lg mb-1">Audit Failed</h3>
-                <p className="leading-relaxed opacity-90">{error}</p>
-              </div>
-            </motion.div>
-          )}
-
-          {result && (
-            <motion.div 
-              key="results-wrapper"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="space-y-12"
-            >
-              {/* Summary Header */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <StatCard 
-                  label="Total Issues" 
-                  value={result.summary.totalIssues} 
-                  icon={<BarChart3 className="w-5 h-5" />}
-                />
-                <StatCard 
-                  label="High Gravity" 
-                  value={result.summary.highSeverityCount} 
-                  variant="high"
-                  icon={<ShieldAlert className="w-5 h-5" />}
-                />
-                <StatCard 
-                  label="Medium" 
-                  value={result.summary.mediumSeverityCount} 
-                  variant="medium"
-                  icon={<AlertCircle className="w-5 h-5" />}
-                />
-                <StatCard 
-                  label="Low" 
-                  value={result.summary.lowSeverityCount} 
-                  variant="low"
-                  icon={<ShieldCheck className="w-5 h-5" />}
-                />
-              </div>
-
-              {result.summary.notes && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="bg-indigo-500/5 border border-indigo-500/10 p-6 rounded-2xl text-slate-300 text-sm italic"
-                >
-                  <p>{result.summary.notes}</p>
-                </motion.div>
-              )}
-
-              {/* Issue List */}
-              <div className="space-y-6">
-                <h2 className="text-2xl font-bold flex items-center gap-3 px-2">
-                  <CheckCircle2 className="w-6 h-6 text-emerald-400" />
-                  Issue Breakdown
-                </h2>
-                {result.issues.length === 0 ? (
-                  <div className="glass-dark border-slate-800 rounded-3xl p-12 text-center">
-                    <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
-                    <h3 className="text-xl font-bold mb-2">No critical issues found</h3>
-                    <p className="text-slate-500 max-w-sm mx-auto">
-                      Our automated analysis didn't flag any major problems. Always verify critical flows manually.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {result.issues.map((issue, idx) => (
-                      <motion.div
-                        key={`issue-${idx}`}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ delay: idx * 0.1 }}
-                      >
-                        <IssueCard issue={issue} rowIndex={idx} />
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <footer className="mt-20 py-10 border-t border-white/5 text-center text-slate-500 text-sm">
-          <p>© 2026 Glance. Powered by Playwright, axe-core, and Gemini AI.</p>
-        </footer>
-      </main>
-    </div>
-  );
-}
-
-function StatCard({ label, value, icon, variant = 'default' }: { 
-  label: string; 
-  value: number; 
-  icon: React.ReactNode;
-  variant?: 'default' | 'high' | 'medium' | 'low';
-}) {
-  const styles = {
-    default: 'text-slate-400 border-white/5',
-    high: 'text-red-400 border-red-500/20 bg-red-500/5',
-    medium: 'text-amber-400 border-amber-500/20 bg-amber-500/5',
-    low: 'text-blue-400 border-blue-500/20 bg-blue-500/5',
+  const handleRunAudit = () => {
+    setActiveView('overview');
+    setTimeout(() => urlInputRef.current?.focus(), 100);
   };
 
+  // Filter issues for overview inline filter
+  const filteredIssues = result?.issues.filter((issue) => {
+    if (severityFilter !== 'all' && issue.severity !== severityFilter) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      return (
+        issue.title.toLowerCase().includes(q) ||
+        issue.whyItMatters.toLowerCase().includes(q) ||
+        issue.suggestedFix.toLowerCase().includes(q) ||
+        (issue.axeRuleId?.toLowerCase().includes(q) ?? false)
+      );
+    }
+    return true;
+  }) ?? [];
+
   return (
-    <div className={`${styles[variant]} border p-6 rounded-3xl flex flex-col items-center text-center transition-transform hover:scale-105 duration-300`}>
-      <div className="mb-2 opacity-70">{icon}</div>
-      <div className="text-3xl font-black mb-1">{value}</div>
-      <div className="text-[10px] font-bold uppercase tracking-wider opacity-60">
-        {label}
+    <div className="flex min-h-screen bg-surface">
+      <SideNavBar
+        activeView={activeView}
+        onNavigate={setActiveView}
+        onRunAudit={handleRunAudit}
+      />
+
+      <div className="flex-1 flex flex-col min-h-screen relative">
+        <TopAppBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          auditResult={result}
+        />
+
+        {/* View Router */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeView}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            className="flex-1 flex flex-col lg:flex-row"
+          >
+            {activeView === 'overview' && (
+              <main className="flex-1 flex flex-col lg:flex-row w-full max-w-[1600px] mx-auto">
+                {/* Left Column: Context & Stats */}
+                <aside className="w-full lg:w-[400px] xl:w-[480px] p-8 lg:p-12 lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] border-b lg:border-b-0 lg:border-r border-outline-variant bg-surface flex flex-col">
+                  <div className="mb-12">
+                    <h2 className="font-headline text-5xl md:text-[64px] leading-[0.9] font-black text-on-surface mb-6 tracking-tight">
+                      Audit<br/>Overview
+                    </h2>
+                    <p className="font-body text-secondary text-base leading-relaxed max-w-sm">
+                      Real-time accessibility diagnostics for digital products. Professional-grade axe-core implementation.
+                    </p>
+                  </div>
+
+                  <div className="mt-auto">
+                    <StatsGrid
+                      critical={result?.summary.highSeverityCount || 0}
+                      warnings={result?.summary.mediumSeverityCount || 0}
+                      passed={result?.summary.passesCount || 0}
+                      coverage={
+                        result 
+                          ? Math.round(
+                              (result.summary.passesCount / 
+                                Math.max(
+                                  result.summary.passesCount + 
+                                  (result.summary.highSeverityCount * 10) + 
+                                  (result.summary.mediumSeverityCount * 3) + 
+                                  result.summary.lowSeverityCount, 
+                                  1
+                                )
+                              ) * 100
+                            )
+                          : 0
+                      }
+                    />
+                  </div>
+                </aside>
+
+                {/* Right Column: Interaction & Results */}
+                <section className="flex-1 flex flex-col min-w-0 bg-surface">
+                  {/* Search Input Area */}
+                  <div className="p-8 lg:p-12 border-b border-outline-variant bg-surface-container-lowest/30">
+                    <form onSubmit={handleAudit} className="max-w-3xl">
+                      <div className="flex gap-4">
+                        <div className="flex-1 relative">
+                          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-secondary" />
+                          <input
+                            ref={urlInputRef}
+                            type="url"
+                            placeholder="Inspect source domain (e.g. apple.com)"
+                            value={url}
+                            onChange={(e) => setUrl(e.target.value)}
+                            disabled={loading}
+                            required
+                            className="w-full bg-surface-container border-0 border-b-2 border-outline-variant focus:border-primary focus:ring-0 text-lg font-body px-12 py-5 transition-all text-on-surface placeholder-secondary/50 font-medium"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="bg-primary-container text-on-primary-fixed font-label text-sm font-bold tracking-widest px-8 hover:bg-primary transition-all active:scale-[0.98] disabled:opacity-50"
+                        >
+                          {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ArrowRight className="w-5 h-5" />}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  {/* Results Area */}
+                  <div className="flex-1 overflow-y-auto">
+                    {/* Error state */}
+                    {error && (
+                      <motion.div
+                        key="error"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="p-12"
+                      >
+                        <div className="bg-error-container/10 border border-error-container/30 p-8 flex gap-5 items-start">
+                          <div className="bg-error-container text-on-error-container p-2">
+                            <AlertTriangle className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <h3 className="font-headline text-2xl font-bold text-error">Diagnostic Error</h3>
+                            <p className="font-body text-secondary mt-2">{error}</p>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+
+                    {/* Empty state */}
+                    {!result && !loading && !error && (
+                      <div className="h-[400px] flex flex-col items-center justify-center text-center p-12 opacity-30">
+                        <div className="mb-6 border-2 border-dashed border-outline-variant rounded-full p-8">
+                          <Search className="w-12 h-12 text-secondary" />
+                        </div>
+                        <p className="font-headline text-2xl">Awaiting Domain Analysis</p>
+                        <p className="font-body text-sm mt-2 max-w-xs">Enter a valid URL above to begin the high-contrast accessibility diagnostic.</p>
+                      </div>
+                    )}
+
+                    {/* Loading state */}
+                    {loading && (
+                      <div className="h-[400px] flex items-center justify-center opacity-40">
+                        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                      </div>
+                    )}
+                    {/* Results */}
+                    {result && !loading && (
+                      <div className="p-8 lg:p-12 space-y-4">
+                        <div className="pb-8 mb-8 border-b border-outline-variant flex flex-wrap justify-between items-end gap-4">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-3 mb-1">
+                              <span className="font-label text-[10px] text-primary font-bold tracking-widest uppercase">Analysis Result</span>
+                              {result.summary.notes.includes('Fallback') && (
+                                <span className="bg-primary/10 text-primary text-[9px] font-bold px-2 py-0.5 border border-primary/20 rounded-full flex items-center gap-1.5">
+                                  <span className="w-1 h-1 rounded-full bg-primary animate-pulse" />
+                                  Local Fallback
+                                </span>
+                              )}
+                              {result.summary.notes.includes('Technical Mode') && (
+                                <span className="bg-error/10 text-error text-[9px] font-bold px-2 py-0.5 border border-error/20 rounded-full flex items-center gap-1.5">
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  Technical Only
+                                </span>
+                              )}
+                            </div>
+                            <h2 className="font-headline text-3xl font-bold">
+                              Detected Violations
+                              {(searchQuery || severityFilter !== 'all') && (
+                                <span className="text-secondary text-lg font-normal ml-3">
+                                  ({filteredIssues.length} shown)
+                                </span>
+                              )}
+                            </h2>
+                          </div>
+                          <div className="flex gap-2 flex-wrap items-center">
+                            {(['all', 'high', 'medium', 'low'] as const).map((sev) => (
+                              <button
+                                key={sev}
+                                onClick={() => setSeverityFilter(sev)}
+                                className={`font-label text-[10px] px-3 py-1.5 border flex items-center gap-2 transition-all ${
+                                  severityFilter === sev
+                                    ? 'border-outline bg-surface-container-high text-on-surface scale-[1.02]'
+                                    : 'border-outline-variant text-secondary hover:text-on-surface hover:border-outline'
+                                }`}
+                              >
+                                {sev === 'high' && <span className="w-1.5 h-1.5 rounded-full bg-error" />}
+                                {sev === 'medium' && <span className="w-1.5 h-1.5 rounded-full bg-primary" />}
+                                {sev === 'low' && <span className="w-1.5 h-1.5 rounded-full bg-secondary" />}
+                                {sev === 'all'
+                                  ? `All (${result.issues.length})`
+                                  : `${sev} (${result.issues.filter(i => i.severity === sev).length})`}
+                              </button>
+                            ))}
+                            {(searchQuery || severityFilter !== 'all') && (
+                              <button
+                                onClick={() => { setSeverityFilter('all'); setSearchQuery(''); }}
+                                className="font-label text-[10px] text-error border border-error/30 px-3 py-1.5 hover:bg-error/10 transition-colors"
+                              >
+                                Clear ×
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid gap-8">
+                          {filteredIssues.length > 0 ? (
+                            filteredIssues.map((issue, idx) => (
+                              <motion.div
+                                key={issue.id || `issue-${idx}`}
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.15, delay: Math.min(idx * 0.04, 0.3) }}
+                              >
+                                <IssueCard issue={issue} rowIndex={idx} />
+                              </motion.div>
+                            ))
+                          ) : (
+                            <div className="text-center py-20 border border-dashed border-outline-variant/50">
+                              <p className="font-headline text-2xl text-secondary opacity-50">No issues match</p>
+                              <p className="font-body text-sm text-secondary/40 mt-2">
+                                {searchQuery ? `No results for "${searchQuery}"` : 'Try clearing the severity filter.'}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              </main>
+            )}
+
+            {activeView === 'audits' && (
+              <AuditsView issues={result?.issues ?? []} searchQuery={searchQuery} />
+            )}
+
+            {activeView === 'inspector' && (
+              <InspectorView issues={result?.issues ?? []} searchQuery={searchQuery} />
+            )}
+
+            {activeView === 'logs' && (
+              <LogsView issues={result?.issues ?? []} searchQuery={searchQuery} />
+            )}
+
+            {activeView === 'settings' && (
+              <SettingsView apiUrl={apiUrl} onApiUrlChange={setApiUrl} />
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );

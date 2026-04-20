@@ -34,16 +34,46 @@ const auditResultSchema = z.object({
 
 export function stripJsonFences(raw: string): string {
   let s = raw.trim();
-  if (s.startsWith('```')) {
-    s = s.replace(/^```(?:json)?\s*/i, '');
-    s = s.replace(/\s*```\s*$/i, '');
+  
+  // 1. Strip <|think|>...<|think|> or similar reasoning blocks if they exist
+  s = s.replace(/<\|think\|>[\s\S]*?<\/\|think\|>/gi, '').trim();
+  
+  // 2. Strip standard markdown code fences
+  if (s.includes('```')) {
+    s = s.replace(/^```(?:json)?\s*/im, '');
+    s = s.replace(/\s*```\s*$/im, '');
   }
+
+  // 3. Find the first '{' and last '}' to extract the core JSON object.
+  const start = s.indexOf('{');
+  const end = s.lastIndexOf('}');
+  if (start !== -1 && end !== -1 && end > start) {
+    s = s.substring(start, end + 1);
+  }
+
+  // 4. HYPER-RESILIENT: Remove trailing commas before closing braces/brackets
+  // This is the #1 cause of LLM JSON parse errors.
+  s = s.replace(/,\s*([\]}])/g, '$1');
+
   return s.trim();
 }
 
 export function parseModelJson(raw: string): unknown {
   const cleaned = stripJsonFences(raw);
-  return JSON.parse(cleaned);
+  try {
+    return JSON.parse(cleaned);
+  } catch (e) {
+    console.warn('[Validation] Standard parse failed, attempting aggressive repair...');
+    try {
+      // Final attempt: sometimes local models produce non-escaped newlines in strings
+      const repaired = cleaned.replace(/\n/g, '\\n').replace(/\r/g, '\\r');
+      return JSON.parse(repaired);
+    } catch {
+      console.error('[Validation] Failed to parse JSON from LLM output. Raw snippet:', raw.slice(0, 500));
+      console.error('[Validation] Cleaned snippet:', cleaned.slice(0, 500));
+      throw e;
+    }
+  }
 }
 
 export interface ValidatedAudit {
@@ -57,9 +87,12 @@ export interface ValidatedAudit {
 export function validateAndNormalizeAuditResult(
   data: unknown,
   url: string,
-  captureNotes?: string
+  captureNotes?: string,
+  passesCount: number = 0
 ): ValidatedAudit {
-  const parsed = auditResultSchema.parse(data);
+  // Robustness: If model returns the array directly instead of { issues: [...] }
+  const normalizedData = Array.isArray(data) ? { issues: data } : data;
+  const parsed = auditResultSchema.parse(normalizedData);
   const issues: AuditIssue[] = parsed.issues.map((row) => {
     // Map non-standard model severities to standard ones
     let severity: AuditIssue['severity'] = 'low';
@@ -85,7 +118,7 @@ export function validateAndNormalizeAuditResult(
 
   const modelNotes = parsed.summary?.notes?.trim() || '';
   const combinedNotes = [captureNotes, modelNotes].filter(Boolean).join(' ').trim();
-  const summary = summarizeIssues(issues, combinedNotes || undefined);
+  const summary = summarizeIssues(issues, combinedNotes || undefined, passesCount);
 
   return { issues, summary };
 }

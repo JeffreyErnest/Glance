@@ -1,59 +1,84 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg-color: #0f172a;
-  --color-card-bg: rgba(30, 41, 59, 0.7);
-  --color-border-color: rgba(255, 255, 255, 0.1);
-  --color-accent-high: #ef4444;
-  --color-accent-medium: #f59e0b;
-  --color-accent-low: #3b82f6;
-  --color-accent-glow: rgba(59, 130, 246, 0.3);
+  --font-sans: var(--font-cabinet-grotesk), ui-sans-serif, system-ui;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-headline: var(--font-fraunces), serif;
+  --font-label: var(--font-space-grotesk), sans-serif;
+
+  /* Clinical Luxury Tonal Palette */
+  --color-surface: #121315;
+  --color-surface-dim: #121315;
+  --color-surface-bright: #38393b;
+  --color-surface-container-lowest: #0d0e10;
+  --color-surface-container-low: #1b1c1e;
+  --color-surface-container: #1f2022;
+  --color-surface-container-high: #292a2c;
+  --color-surface-container-highest: #343537;
+
+  --color-primary: #ffb4a6;
+  --color-primary-container: #e66c56;
+  --color-on-primary: #640c02;
+  --color-on-primary-fixed: #3f0300;
+  --color-on-primary-container: #590600;
+  
+  --color-secondary: #cbc6b6;
+  --color-secondary-container: #4c493d;
+  --color-on-secondary: #323125;
+  --color-on-secondary-container: #bdb8a8;
+  
+  --color-error: #ffb4ab;
+  --color-error-container: #93000a;
+  --color-on-error: #690005;
+  --color-on-error-container: #ffdad6;
+
+  --color-on-surface: #e3e2e4;
+  --color-on-background: #e3e2e4;
+  
+  --color-outline: #a58b86;
+  --color-outline-variant: #333438;
+
+  --radius-DEFAULT: 0.125rem;
 }
 
 @layer base {
   body {
-    @apply bg-slate-950 text-slate-50 antialiased min-h-screen selection:bg-blue-500/30;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-image: 
-      radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), 
-      radial-gradient(at 50% 0%, hsla(225,39%,30%,1) 0, transparent 50%), 
-      radial-gradient(at 100% 0%, hsla(339,49%,30%,1) 0, transparent 50%);
+    @apply bg-surface text-on-surface antialiased min-h-screen selection:bg-primary-container/30;
+    font-family: var(--font-sans);
     position: relative;
   }
 
-  body::after {
-    content: "";
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0.03;
-    z-index: 9999;
-    pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  h1, h2, h3, h4, .font-headline {
+    @apply font-headline tracking-tighter;
+  }
+
+  .font-label {
+    @apply font-label tracking-widest uppercase;
+  }
+
+  .font-code {
+    @apply font-mono;
   }
 }
 
 @layer utilities {
-  .glass {
-    @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-2xl;
-  }
-  
-  .glass-dark {
-    @apply bg-slate-900/50 backdrop-blur-xl border border-white/5 shadow-2xl;
+  .hairline-border {
+    @apply border border-outline-variant;
   }
 
-  .text-glow-blue {
-    text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+  .bento-card {
+    @apply bg-surface-container-lowest border border-outline-variant transition-colors duration-200;
+  }
+
+  .glass-modal {
+    @apply bg-surface-container/80 backdrop-blur-xl border border-outline-variant;
   }
 }
 
-/* Custom Skip Link */
 .skip-link {
-  @apply absolute left-4 -top-24 z-[100] px-4 py-2 bg-slate-800 text-slate-100 rounded-lg border border-white/10 font-semibold transition-all duration-300;
+  @apply fixed left-4 top-4 -translate-y-24 z-[100] px-4 py-2 bg-surface-container-high text-on-surface border border-outline-variant font-bold transition-all duration-300;
 }
 
 .skip-link:focus {
-  @apply top-4 outline-2 outline-blue-500 outline-offset-2;
+  @apply translate-y-0 outline-none ring-2 ring-primary;
 }

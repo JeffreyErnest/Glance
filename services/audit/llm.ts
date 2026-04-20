@@ -11,7 +11,9 @@ import {
   type ValidatedAudit,
 } from './validate';
 import { mergeAuditIssues } from './merge';
-import { summarizeIssues } from '@glance/shared';
+import { summarizeIssues, type AuditIssue, type AuditResult } from '@glance/shared';
+import { runAccessibilityAuditWithOllama } from './ollamaProvider';
+import { randomUUID } from 'crypto';
 
 /**
  * Fallback chain uses current stable IDs. Avoid gemini-1.5-* and *-latest
@@ -23,11 +25,11 @@ function defaultModelOrder(): string[] {
     process.env.GEMINI_MODEL,
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
     'gemini-1.5-flash',
     'gemini-flash-latest',
-    'gemini-2.0-flash',
-    'gemini-1.5-pro',
     'gemini-2.5-pro',
+    'gemini-2.0-pro-exp',
   ].filter(Boolean) as string[];
   return [...new Set(raw)];
 }
@@ -52,9 +54,10 @@ export async function runAccessibilityAuditWithGemini(options: {
   chunks: TextChunk[];
   truncationNotes: string[];
   axeContextJson: string;
+  passesCount?: number;
   model?: string;
 }): Promise<ValidatedAudit> {
-  const { apiKey, pageUrl, chunks, truncationNotes, axeContextJson } = options;
+  const { apiKey, pageUrl, chunks, truncationNotes, axeContextJson, passesCount = 0 } = options;
   const genAI = new GoogleGenerativeAI(apiKey);
   const systemInstruction = getSystemInstruction();
   const base = defaultModelOrder();
@@ -62,51 +65,87 @@ export async function runAccessibilityAuditWithGemini(options: {
     ? [options.model, ...base.filter((m) => m !== options.model)]
     : base;
 
-  if (chunks.length === 1) {
-    return callModelWithRetries(
-      genAI,
-      modelsToTry,
-      systemInstruction,
-      buildUserPromptForChunk(
-        chunks[0],
-        pageUrl,
-        truncationNotes,
-        axeContextJson
-      ),
-      pageUrl,
-      truncationNotes.join(' ')
-    );
-  }
-
-  // Process all chunks in parallel for performance.
-  const perChunk = await Promise.all(
-    chunks.map(async (chunk) => {
-      const userPrompt = buildUserPromptForChunk(
-        chunk,
-        pageUrl,
-        [...truncationNotes, 'Only report issues evidenced in this chunk.'],
-        axeContextJson
-      );
-      return callModelWithRetries(
+  try {
+    if (chunks.length === 1) {
+      return await callModelWithRetries(
         genAI,
         modelsToTry,
         systemInstruction,
-        userPrompt,
+        buildUserPromptForChunk(
+          chunks[0],
+          pageUrl,
+          truncationNotes,
+          axeContextJson
+        ),
         pageUrl,
-        ''
+        truncationNotes.join(' '),
+        passesCount,
+        axeContextJson
       );
-    })
-  );
+    }
 
-  const mergedIssues = mergeAuditIssues(perChunk.map((p) => p.issues));
-  const captureNotes = [
-    truncationNotes.join(' '),
-    'Merged results from multiple page chunks; duplicates removed by title+location.',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const summary = summarizeIssues(mergedIssues, captureNotes);
-  return { issues: mergedIssues, summary };
+    // Process all chunks with a tiny stagger to avoid RPM limits.
+    const perChunk = await Promise.all(
+      chunks.map(async (chunk, index) => {
+        // Stagger the start of each chunk to avoid slamming the API rate limit
+        if (index > 0) await new Promise((r) => setTimeout(r, index * 600));
+
+        const userPrompt = buildUserPromptForChunk(
+          chunk,
+          pageUrl,
+          [...truncationNotes, 'Only report issues evidenced in this chunk.'],
+          axeContextJson
+        );
+        return callModelWithRetries(
+          genAI,
+          modelsToTry,
+          systemInstruction,
+          userPrompt,
+          pageUrl,
+          '',
+          0, // Per-chunk passes don't aggregate cleanly here; aggregated below
+          axeContextJson
+        );
+      })
+    );
+
+    const mergedIssues = mergeAuditIssues(perChunk.map((p) => p.issues));
+    const captureNotes = [
+      truncationNotes.join(' '),
+      'Merged results from multiple page chunks; duplicates removed by title+location.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const summary = summarizeIssues(mergedIssues, captureNotes, passesCount);
+    return { issues: mergedIssues, summary };
+  } catch (error: unknown) {
+    console.warn('[LLM] Cloud and local LLM options exhausted. Falling back to Technical Mode (Axe).');
+    
+    // FINAL FALLBACK: Technical Mode (Axe only)
+    // If we are here, Gemini failed AND potentially Ollama or a major infra issue.
+    // We parse the axeContextJson to return basic issues.
+    try {
+      const axeData = JSON.parse(axeContextJson);
+      const rawIssues: AuditIssue[] = (axeData.violations || []).map((v: any) => ({
+        id: randomUUID(),
+        title: v.help || v.id,
+        severity: v.impact === 'critical' || v.impact === 'serious' ? 'high' : v.impact === 'moderate' ? 'medium' : 'low',
+        whyItMatters: v.description || '',
+        htmlSnippet: v.nodes?.[0]?.html || '',
+        suggestedFix: v.nodes?.[0]?.failureSummary || 'Consult WCAG guidelines for this violation.',
+        locationHint: v.nodes?.[0]?.target?.join(' > ') || '',
+        axeRuleId: v.id,
+        notes: 'Generated via Technical Fallback (Axe-core) as AI was unavailable.',
+      }));
+
+      return {
+        issues: rawIssues,
+        summary: summarizeIssues(rawIssues, 'Technical Mode (Axe Only) - AI Remediation Unavailable', passesCount)
+      };
+    } catch {
+      throw error; // If even axe parsing fails, something is very wrong.
+    }
+  }
 }
 
 async function callModelWithRetries(
@@ -115,7 +154,9 @@ async function callModelWithRetries(
   systemInstruction: string,
   userPrompt: string,
   pageUrl: string,
-  captureNotesForMerge: string
+  captureNotesForMerge: string,
+  passesCount: number = 0,
+  axeContextJson: string = '{}'
 ): Promise<ValidatedAudit> {
   let lastError: Error | null = null;
   const jsonFixPrefix =
@@ -146,7 +187,8 @@ async function callModelWithRetries(
         return validateAndNormalizeAuditResult(
           data,
           pageUrl,
-          captureNotesForMerge || undefined
+          captureNotesForMerge || undefined,
+          passesCount
         );
       } catch (e: unknown) {
         lastError = e instanceof Error ? e : new Error(String(e));
@@ -179,5 +221,16 @@ async function callModelWithRetries(
     }
   }
 
-  throw lastError || new Error('LLM audit failed');
+  // GEMINI FAILED OR QUOTA EXCEEDED -> TRY LOCAL OLLAMA
+  try {
+    console.log('[LLM] Attempting local fallback via Ollama (Gemma 4)...');
+    return await runAccessibilityAuditWithOllama({
+      pageUrl,
+      axeContextJson,
+      passesCount
+    });
+  } catch (ollamaError) {
+    console.error('[LLM] Local Ollama fallback also failed.', ollamaError);
+    throw lastError || new Error('All audit models (Gemini + local Gemma 4) failed.');
+  }
 }

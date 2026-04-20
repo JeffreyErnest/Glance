@@ -100,6 +100,7 @@ app.post('/api/audit', async (req, res) => {
       chunks,
       truncationNotes,
       axeContextJson,
+      passesCount: axeResults.passes.length,
     });
     console.log('Audit complete.');
 
@@ -110,7 +111,8 @@ app.post('/api/audit', async (req, res) => {
     ]
       .filter(Boolean)
       .join(' ')
-      .trim() || undefined);
+      .trim() || undefined,
+      axeResults.passes.length);
 
     res.json(
       buildAuditResult(url, {

@@ -23,6 +23,7 @@ export interface AuditSummary {
   highSeverityCount: number;
   mediumSeverityCount: number;
   lowSeverityCount: number;
+  passesCount: number;
   notes: string;
 }
 
@@ -35,7 +36,8 @@ export interface AuditResult {
 
 export function summarizeIssues(
   issues: AuditIssue[],
-  extraNotes?: string
+  extraNotes?: string,
+  passesCount: number = 0
 ): AuditSummary {
   const highSeverityCount = issues.filter((i) => i.severity === 'high').length;
   const mediumSeverityCount = issues.filter((i) => i.severity === 'medium').length;
@@ -46,6 +48,7 @@ export function summarizeIssues(
     highSeverityCount,
     mediumSeverityCount,
     lowSeverityCount,
+    passesCount,
     notes: parts.join(' ').trim(),
   };
 }

@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Code Inspector - Audit Manuscript</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Cabinet+Grotesk:wght@400;500;700&amp;family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,700;0,9..144,900;1,9..144,400;1,9..144,700&amp;family=JetBrains+Mono:wght@400;500;700&amp;family=Space+Grotesk:wght@400;500;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-secondary": "#323125",
+                        "tertiary-fixed-dim": "#c7c6cb",
+                        "error": "#ffb4ab",
+                        "on-secondary-fixed-variant": "#49473b",
+                        "primary-container": "#e66c56",
+                        "on-secondary-container": "#bdb8a8",
+                        "secondary": "#cbc6b6",
+                        "surface-tint": "#ffb4a6",
+                        "surface-container-low": "#1b1c1e",
+                        "secondary-container": "#4c493d",
+                        "surface-dim": "#121315",
+                        "primary": "#ffb4a6",
+                        "tertiary-fixed": "#e3e2e7",
+                        "on-primary-fixed": "#3f0300",
+                        "background": "#121315",
+                        "error-container": "#93000a",
+                        "tertiary-container": "#909095",
+                        "primary-fixed": "#ffdad3",
+                        "inverse-on-surface": "#303032",
+                        "secondary-fixed-dim": "#cbc6b6",
+                        "on-secondary-fixed": "#1d1c11",
+                        "on-primary": "#640c02",
+                        "primary-fixed-dim": "#ffb4a6",
+                        "inverse-primary": "#a43b29",
+                        "outline": "#a58b86",
+                        "on-surface": "#e3e2e4",
+                        "surface-bright": "#38393b",
+                        "surface-container-highest": "#343537",
+                        "inverse-surface": "#e3e2e4",
+                        "surface-container-high": "#292a2c",
+                        "surface-container-lowest": "#0d0e10",
+                        "secondary-fixed": "#e7e2d1",
+                        "on-background": "#e3e2e4",
+                        "on-tertiary-container": "#282a2d",
+                        "on-surface-variant": "#dec0ba",
+                        "tertiary": "#c7c6cb",
+                        "on-primary-fixed-variant": "#842415",
+                        "surface": "#121315",
+                        "on-error-container": "#ffdad6",
+                        "surface-container": "#1f2022",
+                        "outline-variant": "#57423e",
+                        "on-tertiary-fixed": "#1a1b1f",
+                        "on-tertiary-fixed-variant": "#46464b",
+                        "on-tertiary": "#2f3034",
+                        "on-error": "#690005",
+                        "surface-variant": "#343537",
+                        "on-primary-container": "#590600"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.125rem",
+                        "xl": "0.125rem",
+                        "full": "0.125rem"
+                    },
+                    "spacing": {},
+                    "fontFamily": {
+                        "headline": ["Fraunces", "serif"],
+                        "body": ["Cabinet Grotesk", "sans-serif"],
+                        "label": ["Space Grotesk", "sans-serif"],
+                        "code": ["JetBrains Mono", "monospace"]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .font-headline { font-family: 'Fraunces', serif; }
+        .font-body { font-family: 'Cabinet Grotesk', sans-serif; }
+        .font-label { font-family: 'Space Grotesk', sans-serif; }
+        .font-code { font-family: 'JetBrains Mono', monospace; }
+        
+        /* Custom Scrollbar for Code Area */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #121315;
+            border-left: 1px solid #333438;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #343537;
+            border-radius: 0px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #57423e;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body h-screen w-screen overflow-hidden flex flex-col">
+<!-- Top Navigation / Header -->
+<header class="flex justify-between items-center px-8 h-16 w-full sticky top-0 z-50 bg-[#121315]/80 backdrop-blur-xl border-b border-[#333438]">
+<div class="flex items-center gap-4">
+<h1 class="font-headline font-black text-white text-xl italic tracking-tight text-[#FFB4A6]">Clinical Luxury Diagnostic</h1>
+<div class="h-4 w-px bg-[#333438] mx-2"></div>
+<!-- File Path Component -->
+<div class="flex items-center gap-2 text-secondary font-code text-sm">
+<span class="material-symbols-outlined text-[18px]">folder</span>
+<span>src/components/navigation/MainMenu.tsx</span>
+</div>
+</div>
+<div class="flex items-center gap-6">
+<button class="flex items-center gap-2 text-primary text-xs font-label uppercase tracking-widest hover:text-white transition-colors active:scale-[0.99]">
+<span>Export Report</span>
+<span class="material-symbols-outlined text-[16px]">download</span>
+</button>
+<div class="flex gap-4">
+<button class="text-secondary hover:text-white transition-colors">
+<span class="material-symbols-outlined text-[20px]">notifications</span>
+</button>
+<button class="text-secondary hover:text-white transition-colors">
+<span class="material-symbols-outlined text-[20px]">help_outline</span>
+</button>
+<!-- Close Modal Action -->
+<button class="text-primary-container hover:text-primary transition-colors ml-4 pl-4 border-l border-[#333438]">
+<span class="material-symbols-outlined text-[24px]">close</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main Content Area -->
+<main class="flex-1 flex overflow-hidden bg-surface">
+<!-- Code Inspector Canvas -->
+<section class="flex-1 flex flex-col h-full overflow-hidden border-r border-[#333438]">
+<!-- Metadata Bar -->
+<div class="h-12 border-b border-[#333438] flex items-center justify-between px-6 bg-surface-container-lowest">
+<div class="flex gap-4 items-center">
+<span class="bg-error-container text-on-error-container px-2 py-1 text-[10px] font-label uppercase tracking-wider rounded border border-error-container/50">WCAG 1.4.3</span>
+<span class="text-secondary font-code text-xs">Contrast Ratio: 2.1:1 (Expected: 4.5:1)</span>
+</div>
+<div class="flex gap-3">
+<button class="text-xs font-code text-secondary hover:text-primary transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]">content_copy</span> Copy
+                    </button>
+</div>
+</div>
+<!-- Code Viewing Area -->
+<div class="flex-1 overflow-auto bg-surface-dim font-code text-sm leading-loose relative">
+<!-- Line Numbers & Code Grid -->
+<div class="flex min-w-max">
+<!-- Line Numbers -->
+<div class="w-16 flex-shrink-0 bg-surface-container-lowest border-r border-[#333438] text-right pr-4 py-4 text-tertiary-container select-none flex flex-col">
+<span>42</span>
+<span>43</span>
+<span>44</span>
+<span>45</span>
+<span class="text-primary-container font-bold">46</span>
+<span>47</span>
+<span>48</span>
+<span>49</span>
+<span>50</span>
+<span>51</span>
+<span>52</span>
+<span>53</span>
+<span>54</span>
+<span>55</span>
+<span>56</span>
+<span>57</span>
+<span>58</span>
+<span>59</span>
+<span>60</span>
+</div>
+<!-- Source Code -->
+<div class="flex-1 py-4 pl-6 text-on-surface whitespace-pre flex flex-col relative">
+<!-- Offending Line Highlight (Absolute positioned behind text) -->
+<div class="absolute w-full h-[32px] bg-primary-container/10 border-y border-primary-container/30 left-0 top-[144px] pointer-events-none"></div>
+<span class="text-secondary">import React from 'react';</span>
+<span class="text-secondary">import { NavigationProps } from './types';</span>
+<span></span>
+<span class="text-primary">const</span> <span class="text-tertiary-fixed">MainMenu</span> = ({ items }: <span class="text-secondary">NavigationProps</span>) =&gt; {
+  <span class="text-primary">return</span> (
+    &lt;<span class="text-primary">nav</span> <span class="text-tertiary-fixed-dim">className</span>=<span class="text-outline">"flex flex-col gap-2 p-4"</span>&gt;
+      {items.map((item) =&gt; (
+        &lt;<span class="text-primary">a</span>
+<span class="text-tertiary-fixed-dim">key</span>={item.id}
+          <span class="text-tertiary-fixed-dim">href</span>={item.url}
+          <span class="text-tertiary-fixed-dim">className</span>=<span class="text-outline">"text-[#7A7B7E] hover:text-[#A0A1A4] transition-colors text-sm font-medium"</span>
+        &gt;
+          {item.label}
+        &lt;/<span class="text-primary">a</span>&gt;
+      ))}
+    &lt;/<span class="text-primary">nav</span>&gt;
+  );
+};
+<span></span>
+<span class="text-primary">export default</span> <span class="text-tertiary-fixed">MainMenu</span>;
+                    </div>
+</div>
+</div>
+</section>
+<!-- Right Side Panel: Issue Details (Bento Grid Style) -->
+<aside class="w-[400px] bg-surface flex flex-col h-full overflow-y-auto">
+<div class="p-8 flex flex-col gap-8">
+<!-- Status Header -->
+<div class="flex flex-col gap-2">
+<div class="flex items-center gap-2 text-primary-container">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">error</span>
+<span class="font-label text-xs uppercase tracking-widest font-bold">Critical Failure</span>
+</div>
+<h2 class="font-headline text-2xl text-on-surface">Insufficient Color Contrast</h2>
+</div>
+<!-- Bento Module: Details -->
+<div class="bg-surface-container-low border border-[#333438] rounded p-6 flex flex-col gap-4 relative group hover:bg-surface-container transition-colors">
+<div class="absolute inset-0 border border-outline-variant/20 rounded pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity"></div>
+<h3 class="font-label text-xs uppercase text-secondary tracking-wider">Description</h3>
+<p class="text-sm text-on-surface-variant leading-relaxed">
+                        The foreground text color <code class="font-code text-xs bg-surface px-1 py-0.5 rounded text-outline border border-[#333438]">#7A7B7E</code> against the background color <code class="font-code text-xs bg-surface px-1 py-0.5 rounded text-outline border border-[#333438]">#121315</code> does not meet the WCAG AA minimum contrast ratio of 4.5:1 for normal text.
+                    </p>
+</div>
+<!-- Bento Module: Computed Values -->
+<div class="bg-surface-container-lowest border border-[#333438] rounded flex flex-col">
+<div class="p-4 border-b border-[#333438] flex justify-between items-center bg-surface-container-low/50">
+<span class="font-label text-xs uppercase text-secondary tracking-wider">Computed Metrics</span>
+<span class="material-symbols-outlined text-secondary text-[16px]">analytics</span>
+</div>
+<div class="flex">
+<div class="flex-1 p-4 border-r border-[#333438] flex flex-col gap-1">
+<span class="text-[10px] font-label text-tertiary-container uppercase">Ratio</span>
+<span class="font-headline text-xl text-error">2.1:1</span>
+</div>
+<div class="flex-1 p-4 flex flex-col gap-1">
+<span class="text-[10px] font-label text-tertiary-container uppercase">Target (AA)</span>
+<span class="font-headline text-xl text-secondary">4.5:1</span>
+</div>
+</div>
+</div>
+<!-- Bento Module: Remediation -->
+<div class="bg-surface-container-high border border-[#333438] rounded p-6 flex flex-col gap-5">
+<h3 class="font-label text-xs uppercase text-primary tracking-wider flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px]">build</span> Suggested Fix
+                    </h3>
+<div class="bg-surface-dim border border-outline-variant/30 rounded p-4 font-code text-xs">
+<div class="text-error-container line-through opacity-70">- className="text-[#7A7B7E]..."</div>
+<div class="text-primary mt-2">+ className="text-[#CBC6B6]..."</div>
+</div>
+<p class="text-xs text-on-surface-variant">Update the text utility class to use a lighter token from the Design System, such as <code class="font-code bg-surface px-1 text-primary">secondary</code>.</p>
+<button class="mt-2 w-full bg-primary-container text-on-primary-fixed font-label text-xs uppercase tracking-wider py-3 rounded hover:bg-primary transition-colors flex items-center justify-center gap-2">
+                        Apply Fix via PR <span class="material-symbols-outlined text-[16px]">merge</span>
+</button>
+</div>
+</div>
+</aside>
+</main>
+</body></html>
